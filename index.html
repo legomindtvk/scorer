@@ -21,16 +21,29 @@ body{
 }
 canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
 main{position:relative;display:grid;grid-template-columns:minmax(350px,32%) 1fr;height:100%}
-h1,h2,.total,.pts,.seg button,#reset,.eyebrow{font-family:var(--head)}
+h1,h2,.total,.pts,.seg button,#reset,.eyebrow,.lang-switch button{font-family:var(--head)}
 aside{
   display:flex;flex-direction:column;justify-content:center;align-items:center;
   gap:2.6vh;padding:24px;border-right:1px solid var(--line);
   background:linear-gradient(180deg,#071412dd,#05100ecc);
   backdrop-filter:blur(6px);min-height:0
 }
+.brand-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;width:100%}
 .brand{align-self:flex-start}
 h1{font-size:28px;letter-spacing:.03em;color:var(--text);text-shadow:0 0 18px #2ef29f33}
 .eyebrow{font-size:11px;letter-spacing:.14em;color:var(--bio);text-transform:uppercase;margin-top:2px;opacity:.9}
+.lang-switch{
+  display:flex;background:var(--base);border:1px solid var(--line);
+  border-radius:6px 2px 6px 2px;overflow:hidden;flex-shrink:0
+}
+.lang-switch button{
+  font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--dim);
+  background:none;border:0;padding:6px 10px;cursor:pointer;transition:.2s
+}
+.lang-switch button:hover{color:var(--text)}
+.lang-switch button[aria-pressed=true]{
+  background:linear-gradient(135deg,var(--bio),var(--cyan));color:var(--base)
+}
 .gauge{width:min(100%,64vh);aspect-ratio:1;filter:drop-shadow(0 0 24px #2ef29f1a)}
 .track{fill:none;stroke:var(--line);stroke-width:14;stroke-linecap:round}
 .fill{fill:none;stroke:var(--bio);stroke-width:14;stroke-linecap:round;transition:stroke-dasharray .7s var(--ease),stroke .3s,filter .3s}
@@ -100,11 +113,17 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
 <canvas id="sky"></canvas>
 <main>
  <aside>
-  <div class="brand">
-   <h1>Bioglow punktitabel</h1>
-   <div class="eyebrow">Elurikkus // Telemeetria</div>
+  <div class="brand-row">
+   <div class="brand">
+    <h1 id="title">Bioglow punktitabel</h1>
+    <div class="eyebrow" id="eyebrow">Elurikkus // Telemeetria</div>
+   </div>
+   <div class="lang-switch" role="group" aria-label="Language">
+    <button type="button" data-lang="et" aria-pressed="true">ET</button>
+    <button type="button" data-lang="en" aria-pressed="false">EN</button>
+   </div>
   </div>
-  <svg class="gauge" viewBox="-190 -190 380 380" aria-label="Punktid sektsioonide kaupa">
+  <svg class="gauge" id="gauge" viewBox="-190 -190 380 380" aria-label="Punktid sektsioonide kaupa">
    <circle class="ticks" r="102"/><circle class="sweep" r="88"/>
    <g id="arcs"></g>
    <text class="total" y="14" id="total">0</text><text class="of" y="38" id="of"></text>
@@ -117,84 +136,156 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
 const $=s=>document.querySelector(s), NS="http://www.w3.org/2000/svg";
 const calm=matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-const YN = ["ei", "jah"];
-const TOKEN_POINTS = [0, 10, 15, 25, 35, 50, 50];
-const DOCKS = ["kaevandus", "linn", "talu"];
-const DOCK_GOAL = { kaevandus: "canopy", linn: "skylight", talu: "compost" };
+const I18N = {
+  et: {
+    title: "Bioglow punktitabel",
+    eyebrow: "Elurikkus // Telemeetria",
+    gaugeAria: "Punktid sektsioonide kaupa",
+    reset: "Uus mäng",
+    resetArm: "Klõpsa uuesti tühjendamiseks",
+    ofPoints: max => `${max} punktist`,
+    constraint: "Annab punkte ainult siis, kui ükski varustus ei puuduta mudelit",
+    yn: ["ei", "jah"],
+    root: ["ei", "osaliselt", "täielikult"],
+    docks: ["kaevandus", "linn", "talu"],
+    sections: {
+      EI: { name: "Varustuse kontroll", q: { inspect: "Kas kõik mahub ühte stardiallasse, maksimaalselt 305 mm kõrge?" } },
+      M01: { name: "Droonivaatlus", q: { drone: "Kas droon ei puuduta enam matti?", lidar: "Kas LiDAR-kaart on täielikult ümber pööratud ja skaneerimismarker vähemalt osaliselt uuringualas?" } },
+      M02: { name: "Plahvatavad seemned", q: { seeds: "Seemned, mis ei puuduta enam vart" } },
+      M03: { name: "Pööra kivi ümber", q: { flag: "Kas uurimislipp on alla lastud?", rock: "Kas kivi on tagastatud oma algasendisse?" } },
+      M04: { name: "Õnnelikud lehed", q: { habitat: "Kas ritsikas on lõpus vähemalt osaliselt leheelupaigas?", leaves: "Eemaldatud lehed, mis ei puuduta enam pesa", katydid: "Kas ritsikas algasendis ja elupaigas on omavahel kooskõlas?" } },
+      M05: { name: "Sirutuvad juured", q: { root: "Juur on välja sirutatud" } },
+      M06: { name: "Lehelõikajate möll", q: { ant: "Kas sipelgas puudutab pesa?", fragments: "Lehetükid pesa sees" } },
+      M07: { name: "Hiiglaslik seen", q: { mycelium: "Kas seeneniidistik on täielikult välja sirutatud?", links: "Ühendused vastasmeeskonna täielikult välja sirutatud juurega (0, kui puudub/kaugmäng)" } },
+      M08: { name: "Sassis", q: { vine: "Kas väät puudutab matti?" } },
+      M09: { name: "Uurimisplatvorm", q: { platform: "Kas uurimisplatvorm on üles tõstetud?", camera: "Kas rajakaamera on paigaldatud?", treeseed: "Kas seeme ei puuduta enam puud?" } },
+      M10: { name: "Õrnad mikroelupaigad", q: { spider: "Kas ämbliku elupaik on algasendis?", snail: "Kas teo elupaik on algasendis?" } },
+      M11: { name: "Aken minevikku", q: { cover: "Kas juurekate on alla lastud ja puudutab matti?" } },
+      M12: { name: "Metsa vanem", q: { cane: "Kas kepp on täielikult üles tõstetud ja puudutab puud?", tie: "Kas tugiside on ümber posti?" } },
+      M13: { name: "Tugiliik", q: { keystone: "Kas sinu liik on taastamisplatvormil ja noored puud on üles tõstetud?" } },
+      M14: { name: "Uuenemise seemned", q: { station: "Seemned ümberistutusjaamas", station_mat: "Kui paljud neist puudutavad ka matti" } },
+      M15: { name: "Biotsentriline arhitektuur", q: { dock: "Millises dokis mudel asub", canopy: "Kas pesavõra on üles tõstetud?", skylight: "Kas aiakatuseaken on täielikult sees?", compost: "Kas kompostiluuk on täielikult avatud ja puudutab matti?" } },
+      PT: { name: "Täpsusžetoonid", q: { tokens: "Allesjäänud žetoonid" } }
+    }
+  },
+  en: {
+    title: "Bioglow scorer",
+    eyebrow: "Biodiversity // Telemetry",
+    gaugeAria: "Score by section",
+    reset: "New match",
+    resetArm: "Click again to clear",
+    ofPoints: max => `of ${max} points`,
+    constraint: "Scores only if no equipment is touching the model",
+    yn: ["no", "yes"],
+    root: ["no", "partially", "completely"],
+    docks: ["mine", "city", "farm"],
+    sections: {
+      EI: { name: "Equipment Inspection", q: { inspect: "Everything fits in one launch area, max 305 mm tall?" } },
+      M01: { name: "Drone Survey", q: { drone: "Drone no longer touching the mat?", lidar: "LiDAR map fully flipped, scan marker at least partly in survey area?" } },
+      M02: { name: "Exploding Seeds", q: { seeds: "Seeds no longer touching the stalk" } },
+      M03: { name: "Flip the Rock", q: { flag: "Research flag down?", rock: "Rock returned to its starting position?" } },
+      M04: { name: "Lucky Leaves", q: { habitat: "Katydid at least partly in the leaf habitat at the end?", leaves: "Leaves removed, no longer touching the nest", katydid: "Katydid in starting position and in the habitat all match?" } },
+      M05: { name: "Reaching Roots", q: { root: "Root extended" } },
+      M06: { name: "Leafcutter Frenzy", q: { ant: "Ant touching the nest?", fragments: "Leaf fragments inside the nest" } },
+      M07: { name: "Humongous Fungus", q: { mycelium: "Mycelium completely extended?", links: "Connections to opposing team's fully extended root (0 if none/remote)" } },
+      M08: { name: "Tangled", q: { vine: "Vine touching the mat?" } },
+      M09: { name: "Research Platform", q: { platform: "Research platform raised?", camera: "Camera trap deployed?", treeseed: "Seed no longer touching the tree?" } },
+      M10: { name: "Fragile Microhabitats", q: { spider: "Spider habitat in starting position?", snail: "Snail habitat in starting position?" } },
+      M11: { name: "Window to the Past", q: { cover: "Root cover down, touching the mat?" } },
+      M12: { name: "Forest Elder", q: { cane: "Cane completely raised, touching the tree?", tie: "Support tie around the post?" } },
+      M13: { name: "Keystone Species", q: { keystone: "Your species on restoration platform and young trees raised?" } },
+      M14: { name: "Seeds of Renewal", q: { station: "Seeds in the replantation station", station_mat: "How many of those also touch the mat" } },
+      M15: { name: "Biocentric Architecture", q: { dock: "Which dock is the model at", canopy: "Nesting canopy raised?", skylight: "Garden skylight completely in?", compost: "Compost hatch completely open, touching the mat?" } },
+      PT: { name: "Precision Tokens", q: { tokens: "Tokens remaining" } }
+    }
+  }
+};
 
-const layout = [
-  { id: "EI", name: "Varustuse kontroll", constraint: false, questions: [
-    { key: "inspect", text: "Kas kõik mahub ühte stardiallasse, maksimaalselt 305 mm kõrge?", choices: YN }
+let lang = localStorage.getItem("bioglow_lang") === "en" ? "en" : "et";
+
+const TOKEN_POINTS = [0, 10, 15, 25, 35, 50, 50];
+const DOCK_KEYS = ["mine", "city", "farm"];
+const DOCK_GOAL = { mine: "canopy", city: "skylight", farm: "compost" };
+
+const SCHEMA = [
+  { id: "EI", constraint: false, questions: [
+    { key: "inspect", type: "yn" }
   ]},
-  { id: "M01", name: "Droonivaatlus", constraint: true, questions: [
-    { key: "drone", text: "Kas droon ei puuduta enam matti?", choices: YN },
-    { key: "lidar", text: "Kas LiDAR-kaart on täielikult ümber pööratud ja skaneerimismarker vähemalt osaliselt uuringualas?", choices: YN, when: a => a.drone }
+  { id: "M01", constraint: true, questions: [
+    { key: "drone", type: "yn" },
+    { key: "lidar", type: "yn", when: a => a.drone }
   ]},
-  { id: "M02", name: "Plahvatavad seemned", constraint: false, questions: [
-    { key: "seeds", text: "Seemned, mis ei puuduta enam vart", choices: 3 }
+  { id: "M02", constraint: false, questions: [
+    { key: "seeds", type: 3 }
   ]},
-  { id: "M03", name: "Pööra kivi ümber", constraint: false, questions: [
-    { key: "flag", text: "Kas uurimislipp on alla lastud?", choices: YN },
-    { key: "rock", text: "Kas kivi on tagastatud oma algasendisse?", choices: YN, when: a => a.flag }
+  { id: "M03", constraint: false, questions: [
+    { key: "flag", type: "yn" },
+    { key: "rock", type: "yn", when: a => a.flag }
   ]},
-  { id: "M04", name: "Õnnelikud lehed", constraint: true, questions: [
-    { key: "habitat", text: "Kas ritsikas on lõpus vähemalt osaliselt leheelupaigas?", choices: YN },
-    { key: "leaves", text: "Eemaldatud lehed, mis ei puuduta enam pesa", choices: 2, when: a => a.habitat },
-    { key: "katydid", text: "Kas ritsikas algasendis ja elupaigas on omavahel kooskõlas?", choices: YN, when: a => a.leaves === 2 }
+  { id: "M04", constraint: true, questions: [
+    { key: "habitat", type: "yn" },
+    { key: "leaves", type: 2, when: a => a.habitat },
+    { key: "katydid", type: "yn", when: a => a.leaves === 2 }
   ]},
-  { id: "M05", name: "Sirutuvad juured", constraint: true, questions: [
-    { key: "root", text: "Juur on välja sirutatud", choices: ["ei", "osaliselt", "täielikult"] }
+  { id: "M05", constraint: true, questions: [
+    { key: "root", type: "root" }
   ]},
-  { id: "M06", name: "Lehelõikajate möll", constraint: false, questions: [
-    { key: "ant", text: "Kas sipelgas puudutab pesa?", choices: YN },
-    { key: "fragments", text: "Lehetükid pesa sees", choices: 4, when: a => a.ant }
+  { id: "M06", constraint: false, questions: [
+    { key: "ant", type: "yn" },
+    { key: "fragments", type: 4, when: a => a.ant }
   ]},
-  { id: "M07", name: "Hiiglaslik seen", constraint: true, questions: [
-    { key: "mycelium", text: "Kas seeneniidistik on täielikult välja sirutatud?", choices: YN },
-    { key: "links", text: "Ühendused vastasmeeskonna täielikult välja sirutatud juurega (0, kui puudub/kaugmäng)", choices: 2, when: a => a.mycelium }
+  { id: "M07", constraint: true, questions: [
+    { key: "mycelium", type: "yn" },
+    { key: "links", type: 2, when: a => a.mycelium }
   ]},
-  { id: "M08", name: "Sassis", constraint: false, questions: [
-    { key: "vine", text: "Kas väät puudutab matti?", choices: YN }
+  { id: "M08", constraint: false, questions: [
+    { key: "vine", type: "yn" }
   ]},
-  { id: "M09", name: "Uurimisplatvorm", constraint: true, questions: [
-    { key: "platform", text: "Kas uurimisplatvorm on üles tõstetud?", choices: YN },
-    { key: "camera", text: "Kas rajakaamera on paigaldatud?", choices: YN },
-    { key: "treeseed", text: "Kas seeme ei puuduta enam puud?", choices: YN }
+  { id: "M09", constraint: true, questions: [
+    { key: "platform", type: "yn" },
+    { key: "camera", type: "yn" },
+    { key: "treeseed", type: "yn" }
   ]},
-  { id: "M10", name: "Õrnad mikroelupaigad", constraint: true, questions: [
-    { key: "spider", text: "Kas ämbliku elupaik on algasendis?", choices: YN },
-    { key: "snail", text: "Kas teo elupaik on algasendis?", choices: YN }
+  { id: "M10", constraint: true, questions: [
+    { key: "spider", type: "yn" },
+    { key: "snail", type: "yn" }
   ]},
-  { id: "M11", name: "Aken minevikku", constraint: false, questions: [
-    { key: "cover", text: "Kas juurekate on alla lastud ja puudutab matti?", choices: YN }
+  { id: "M11", constraint: false, questions: [
+    { key: "cover", type: "yn" }
   ]},
-  { id: "M12", name: "Metsa vanem", constraint: true, questions: [
-    { key: "cane", text: "Kas kepp on täielikult üles tõstetud ja puudutab puud?", choices: YN },
-    { key: "tie", text: "Kas tugiside on ümber posti?", choices: YN }
+  { id: "M12", constraint: true, questions: [
+    { key: "cane", type: "yn" },
+    { key: "tie", type: "yn" }
   ]},
-  { id: "M13", name: "Tugiliik", constraint: false, questions: [
-    { key: "keystone", text: "Kas sinu liik on taastamisplatvormil ja noored puud on üles tõstetud?", choices: YN }
+  { id: "M13", constraint: false, questions: [
+    { key: "keystone", type: "yn" }
   ]},
-  { id: "M14", name: "Uuenemise seemned", constraint: false, questions: [
-    { key: "station", text: "Seemned ümberistutusjaamas", choices: 4 },
-    { key: "station_mat", text: "Kui paljud neist puudutavad ka matti", choices: 4, when: a => a.station > 0 }
+  { id: "M14", constraint: false, questions: [
+    { key: "station", type: 4 },
+    { key: "station_mat", type: 4, when: a => a.station > 0 }
   ]},
-  { id: "M15", name: "Biotsentriline arhitektuur", constraint: true, questions: [
-    { key: "dock", text: "Millises dokis mudel asub", choices: DOCKS },
-    { key: "canopy", text: "Kas pesavõra on üles tõstetud?", choices: YN },
-    { key: "skylight", text: "Kas aiakatuseaken on täielikult sees?", choices: YN },
-    { key: "compost", text: "Kas kompostiluuk on täielikult avatud ja puudutab matti?", choices: YN }
+  { id: "M15", constraint: true, questions: [
+    { key: "dock", type: "docks" },
+    { key: "canopy", type: "yn" },
+    { key: "skylight", type: "yn" },
+    { key: "compost", type: "yn" }
   ]},
-  { id: "PT", name: "Täpsusžetoonid", constraint: false, questions: [
-    { key: "tokens", text: "Allesjäänud žetoonid", choices: 6 }
+  { id: "PT", constraint: false, questions: [
+    { key: "tokens", type: 6 }
   ]}
 ];
+
+function getChoices(type) {
+  const t = I18N[lang];
+  if (typeof type === "number") return [...Array(type + 1).keys()];
+  return t[type];
+}
 
 function score(a) {
   const g = key => Number(a[key] ?? 0) | 0;
   const drone = g("drone"), flag = g("flag"), habitat = g("habitat");
   const leaves = habitat ? g("leaves") : 0;
-  const goal = a.dock !== null && a.dock !== undefined ? DOCK_GOAL[DOCKS[g("dock")]] : null;
+  const goal = a.dock !== null && a.dock !== undefined ? DOCK_GOAL[DOCK_KEYS[g("dock")]] : null;
   const mycelium = g("mycelium"), station = g("station");
   return {
     EI: 20 * g("inspect"),
@@ -219,9 +310,9 @@ function score(a) {
 
 function getMaxima() {
   const full = {};
-  for (const s of layout) {
+  for (const s of SCHEMA) {
     for (const q of s.questions) {
-      full[q.key] = typeof q.choices === "number" ? q.choices : q.choices.length - 1;
+      full[q.key] = typeof q.type === "number" ? q.type : I18N[lang][q.type].length - 1;
     }
   }
   return score(full);
@@ -230,9 +321,9 @@ function getMaxima() {
 function computeState(answers) {
   const clean = {}, enabled = {};
   const defaults = { tokens: 6, habitat: 1, dock: null };
-  for (const s of layout) {
+  for (const s of SCHEMA) {
     for (const q of s.questions) {
-      const top = typeof q.choices === "number" ? q.choices : q.choices.length - 1;
+      const top = typeof q.type === "number" ? q.type : I18N[lang][q.type].length - 1;
       let val = q.key in answers ? answers[q.key] : (q.key in defaults ? defaults[q.key] : 0);
       enabled[q.key] = !q.when || Boolean(q.when(clean));
       if (!enabled[q.key]) {
@@ -255,13 +346,17 @@ function el(tag,props={},parent){const n=document.createElement(tag);Object.assi
 function svg(tag,attrs,parent){const n=document.createElementNS(NS,tag);for(const k in attrs)n.setAttribute(k,attrs[k]);parent.append(n);return n}
 
 function build(){
-  layout.forEach((s,i)=>{
-    const step=360/layout.length, a0=(i-.5)*step+3.5, a1=(i+.5)*step-3.5;
+  const t = I18N[lang];
+  $("#arcs").innerHTML = "";
+  $("#list").innerHTML = "";
+  SCHEMA.forEach((s,i)=>{
+    const sText = t.sections[s.id];
+    const step=360/SCHEMA.length, a0=(i-.5)*step+3.5, a1=(i+.5)*step-3.5;
     const at=(a,r)=>[r*Math.sin(a*Math.PI/180),-r*Math.cos(a*Math.PI/180)];
     const d=`M${at(a0,134)}A134 134 0 0 1 ${at(a1,134)}`;
     svg("path",{d,class:"track"},$("#arcs"));
     svg("path",{d,class:"fill",id:"a-"+s.id,pathLength:100,"stroke-dasharray":"0 100"},$("#arcs"));
-    const hit=svg("path",{d,class:"hit",tabindex:0,role:"button","aria-label":s.name},$("#arcs"));
+    const hit=svg("path",{d,class:"hit",tabindex:0,role:"button","aria-label":sText.name},$("#arcs"));
     const go=()=>{const c=$("#s-"+s.id);c.scrollIntoView({block:"center"});c.classList.remove("ping");void c.offsetWidth;c.classList.add("ping")};
     hit.onclick=go;hit.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();go()}};
     const [x,y]=at(i*step,162);
@@ -269,25 +364,52 @@ function build(){
 
     const card=el("section",{id:"s-"+s.id},$("#list")), head=el("header",{},card), h=el("h2",{},head);
     if(s.id.startsWith("M"))el("small",{textContent:s.id},h);
-    h.append(s.name); el("span",{className:"pts",id:"v-"+s.id},head);
-    if(s.constraint)el("div",{className:"note",textContent:"Annab punkte ainult siis, kui ükski varustus ei puuduta mudelit"},card);
+    h.append(sText.name); el("span",{className:"pts",id:"v-"+s.id},head);
+    if(s.constraint)el("div",{className:"note",textContent:t.constraint},card);
     s.questions.forEach(q=>{
-      const row=el("div",{className:"q",id:"q-"+q.key},card); el("p",{textContent:q.text},row);
-      const seg=el("div",{className:"seg",role:"group"},row); seg.setAttribute("aria-label",q.text); el("i",{className:"blob"},seg);
-      const names=typeof q.choices==="number"?[...Array(q.choices+1).keys()]:q.choices;
-      names.forEach((name,v)=>{el("button",{textContent:name,type:"button",onclick:()=>set(q.key,v)},seg)});
+      const qText = sText.q[q.key];
+      const row=el("div",{className:"q",id:"q-"+q.key},card); el("p",{textContent:qText},row);
+      const seg=el("div",{className:"seg",role:"group"},row); seg.setAttribute("aria-label",qText); el("i",{className:"blob"},seg);
+      getChoices(q.type).forEach((name,v)=>{el("button",{textContent:name,type:"button",onclick:()=>set(q.key,v)},seg)});
     });
   });
 }
 
-function set(key,v){answers[key]=v;refresh()}
-function refresh(){const prev=state;state=computeState(answers);paint(prev)}
+function applyLangUI(){
+  const t = I18N[lang];
+  document.documentElement.lang = lang;
+  document.title = t.title;
+  $("#title").textContent = t.title;
+  $("#eyebrow").textContent = t.eyebrow;
+  $("#gauge").setAttribute("aria-label", t.gaugeAria);
+  $("#reset").textContent = armed ? t.resetArm : t.reset;
+  document.querySelectorAll(".lang-switch button").forEach(b=>{
+    b.setAttribute("aria-pressed", b.dataset.lang === lang);
+  });
+}
 
-function paint(prev){
-  for(const s of layout){
+function setLang(next){
+  if(next === lang || !I18N[next]) return;
+  lang = next;
+  localStorage.setItem("bioglow_lang", lang);
+  applyLangUI();
+  build();
+  refresh(true);
+}
+
+document.querySelectorAll(".lang-switch button").forEach(b=>{
+  b.onclick = () => setLang(b.dataset.lang);
+});
+
+function set(key,v){answers[key]=v;refresh()}
+function refresh(skipPulse=false){const prev=state;state=computeState(answers);paint(prev,skipPulse)}
+
+function paint(prev, skipPulse=false){
+  const t = I18N[lang];
+  for(const s of SCHEMA){
     const n=state.points[s.id], max=state.max[s.id], f=n/max, v=$("#v-"+s.id), arc=$("#a-"+s.id);
     v.textContent=n+" / "+max;
-    if(prev&&prev.points[s.id]!==n){v.classList.remove("pop");void v.offsetWidth;v.classList.add("pop")}
+    if(!skipPulse&&prev&&prev.points[s.id]!==n){v.classList.remove("pop");void v.offsetWidth;v.classList.add("pop")}
     $("#s-"+s.id).classList.toggle("lit",n>0);
     arc.setAttribute("stroke-dasharray",`${100*f} 100`);
     arc.classList.toggle("full",f===1);
@@ -302,8 +424,8 @@ function paint(prev){
       blob.style.opacity=on&&val!==null?1:0;
     }
   }
-  $("#of").textContent=Object.values(state.max).reduce((a,b)=>a+b,0)+" punktist";
-  if(prev&&state.total>prev.total)pulse();
+  $("#of").textContent=t.ofPoints(Object.values(state.max).reduce((a,b)=>a+b,0));
+  if(!skipPulse&&prev&&state.total>prev.total)pulse();
   count(state.total);
 }
 
@@ -328,7 +450,7 @@ const spores=Array.from({length:36},(_,i)=>({
 }));
 let flash=0, last=0;
 function pulse(){flash=1}
-function size(){sky.width=innerWidth;sky.height=innerHeight;if(state)paint(state)}
+function size(){sky.width=innerWidth;sky.height=innerHeight;if(state)paint(state,true)}
 function draw(t){
   const w=sky.width,h=sky.height,dt=Math.min(50,t-last);last=t;ctx.clearRect(0,0,w,h);
 
@@ -372,11 +494,12 @@ addEventListener("resize",()=>{size();if(calm)draw(0)});
 
 let armed;
 $("#reset").onclick=e=>{
-  const b=e.target, off=()=>{clearTimeout(armed);armed=null;b.classList.remove("arm");b.textContent="Uus mäng"};
-  if(!armed){b.classList.add("arm");b.textContent="Klõpsa uuesti tühjendamiseks";armed=setTimeout(off,3000);return}
+  const b=e.target, t=I18N[lang];
+  const off=()=>{clearTimeout(armed);armed=null;b.classList.remove("arm");b.textContent=I18N[lang].reset};
+  if(!armed){b.classList.add("arm");b.textContent=t.resetArm;armed=setTimeout(off,3000);return}
   off();answers={};refresh();$("#list").scrollTop=0;
 };
 
-async function start(){build();size();draw(0);await document.fonts.ready;refresh()}
+async function start(){applyLangUI();build();size();draw(0);await document.fonts.ready;refresh(true)}
 start();
 </script></body></html>
